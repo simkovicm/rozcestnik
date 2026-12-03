@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hizentra – výpočet dávky</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: klinický, klidný nástroj do ambulance, bez ozdob
+   IDEA: předtištěný žádankový list – vstupy vlevo, výsledek jako razítko preskripce vpravo
+   PICTURE: velký výsledek (g/týden a balení) živě vedle vstupů
+   COLOUR and TYPE: bílá, tmavá nemocniční modř #123b63, akcent jantar jen pro varování; Source Sans 3
+   LAYOUT: dva sloupce nad 760px, pod tím vstupy → výsledek → text do zprávy */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1720);--ink:light-dark(#16202b,#e7edf3);--mute:light-dark(#5a6878,#9aa8b6);--line:light-dark(#d9e1e8,#2a3746);--blue:light-dark(#123b63,#8cc3f2);--panel:light-dark(#f3f7fa,#16222e);--warn:light-dark(#8a4b00,#ffc27a);--warnbg:light-dark(#fff4e5,#2e2213)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px);max-width:1160px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.08;margin:0 0 6px;color:var(--blue);text-wrap:balance}
+.lead{color:var(--mute);margin:0 0 24px;max-width:70ch}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:24px;align-items:start}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{border:1px solid var(--line);border-radius:10px;padding:20px}
+.res{background:var(--panel);border-color:transparent}
+label{display:block;font-weight:600;margin:0 0 6px}
+.hint{font-size:14px;color:var(--mute);margin:4px 0 0}
+.f{margin-bottom:18px}
+input[type=number]{width:100%;font:inherit;font-size:18px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:46px}
+input:focus,button:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
+#wkp button{flex:1 1 64px}
+.seg button{flex:1 1 140px;font:inherit;font-weight:600;min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;cursor:pointer;padding:6px 10px}
+.seg button[aria-pressed=true]{background:var(--blue);color:var(--bg);border-color:var(--blue)}
+.big{font-size:clamp(44px,7vw,64px);font-weight:700;line-height:1;color:var(--blue);font-variant-numeric:tabular-nums}
+.big small{font-size:22px;font-weight:600;color:var(--mute)}
+.sub{color:var(--mute);margin:6px 0 18px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:14px;color:var(--mute);font-weight:600}
+tfoot td{font-weight:700;border-bottom:0}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 12px;margin:12px 0 0;font-size:15px}
+.warn:empty{display:none}
+textarea{width:100%;font:inherit;font-size:15px;min-height:110px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.btn{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;border-radius:8px;border:0;background:var(--blue);color:var(--bg);cursor:pointer}
+.ok{color:var(--mute);font-size:14px}
+details{margin-top:28px;border-top:1px solid var(--line);padding-top:14px;color:var(--mute);font-size:15px}
+summary{cursor:pointer;font-weight:600;color:var(--ink)}
+.foot{font-size:14px;color:var(--mute);margin-top:18px}
+</style>
+</head>
+<body>
+<div class="band">
+<h1>Hizentra – týdenní dávka a balení</h1>
+<p class="lead">Spočítá týdenní dávku, počet míst vpichu, rozpis balení na týden a celkové množství k předepsání. Rozpis balení odpovídá tabulce „Optimální dávkování“ (1–50 g/týden).</p>
+
+<div class="grid">
+<section class="card" aria-label="Zadání">
+  <div class="seg" role="group" aria-label="Způsob zadání dávky">
+    <button id="mW" aria-pressed="true">Podle hmotnosti</button>
+    <button id="mD" aria-pressed="false">Znám týdenní dávku</button>
+  </div>
+
+  <div id="pW">
+    <div class="f"><label for="kg">Hmotnost pacienta (kg)</label>
+      <input id="kg" type="number" inputmode="decimal" min="1" max="250" step="0.1" value="70"></div>
+    <div class="f"><label for="gkg">Dávka (g/kg za měsíc)</label>
+      <input id="gkg" type="number" inputmode="decimal" min="0.1" max="2" step="0.05" value="0.4">
+      <p class="hint">SPC (PID, SID): udržovací kumulativní dávka 0,4–0,8 g/kg za měsíc, cílová minimální hladina IgG ≥ 6 g/l. Týdenní dávka = hmotnost × dávka ÷ 4, zaokrouhleno dolů na celé gramy.</p></div>
+  </div>
+
+  <div id="pD" hidden>
+    <div class="f"><label for="wg">Týdenní dávka (g)</label>
+      <input id="wg" type="number" inputmode="numeric" min="1" max="50" step="1" value="7">
+      <p class="hint">Např. hodnota „celková týdenní dávka“ z kalkulátoru CSL (csl.pharmareader.cz), zaokrouhlená dolů.</p></div>
+  </div>
+
+  <div class="f"><label for="wk">Předepsat na (týdnů)</label>
+    <div class="seg" id="wkp" role="group" aria-label="Rychlá volba počtu týdnů" style="margin-bottom:8px">
+      <button data-w="4">4</button><button data-w="8">8</button><button data-w="12">12</button><button data-w="13">13 (3 měs.)</button><button data-w="26">26 (6 měs.)</button>
+    </div>
+    <input id="wk" type="number" inputmode="numeric" min="1" max="52" step="1" value="12">
+    <p class="hint">Vyberte tlačítkem, nebo zadejte libovolný počet týdnů.</p></div>
+</section>
+
+<section class="card res" aria-live="polite" aria-label="Výsledek">
+  <div class="big" id="dose">–</div>
+  <p class="sub" id="desc"></p>
+  <table>
+    <thead><tr><th>Balení</th><th>na týden</th><th id="hTot">celkem</th></tr></thead>
+    <tbody id="tb"></tbody>
+    <tfoot><tr><td>Celkem gramů</td><td id="gW"></td><td id="gT"></td></tr></tfoot>
+  </table>
+  <p class="warn" id="warn"></p>
+</section>
+</div>
+
+<section style="margin-top:24px" aria-label="Text do zprávy">
+  <label for="txt">Text do lékařské zprávy</label>
+  <textarea id="txt" readonly></textarea>
+  <div class="row"><button class="btn" id="cp">Kopírovat text</button><span class="ok" id="cpok"></span></div>
+</section>
+
+<details>
+  <summary>Jak počítá a na co si dát pozor</summary>
+  <p>Hizentra obsahuje 200 mg/ml: 1 g = 5 ml. Počet míst vpichu předpokládá nejvýše 50 ml (10 g) na jedno místo. Rozpis na balení 4 g / 2 g / 1 g je převzatý z tabulky „Optimální dávkování“ (Dominika Écsiová, 2025) a pro dávky nad 50 g/týden kalkulačka balení nenavrhne.</p>
+  <p>Režim „podle hmotnosti“ dělí měsíční dávku (g/kg) do 4 týdenních aplikací. Podle SPC Hizentra (EMA) je u PID a SID udržovací dávka 0,4–0,8 g/kg/měsíc podaná v opakovaných intervalech, s individuální úpravou podle hladiny IgG a četnosti infekcí; na začátku může být nutná nasycovací dávka nejméně 0,2–0,5 g/kg, případně rozdělená do několika dní. U CIDP se dávkuje 0,2–0,4 g/kg týdně – pro tuto indikaci zadejte týdenní dávku přímo.</p>
+  <p>Edukaci a první aplikaci zajišťuje Jarka Feková, kl. 4577, 402528.</p>
+</details>
+<p class="foot">Pomůcka pro lékaře 4. interní hematologické kliniky. Nenahrazuje klinické rozhodnutí ani SPC.</p>
+</div>
+
+<script>
+{
+// Tabulka "Optimální dávkování": g -> [místa, 4g, 2g, 1g]
+const T=[null,[1,0,0,1],[1,0,1,0],[1,0,1,1],[1,1,0,0],[1,1,0,1],[1,1,1,0],[1,1,1,1],[1,2,0,0],[1,2,0,1],[1,2,1,0],
+[2,2,1,1],[2,2,2,0],[2,2,2,1],[2,3,1,0],[2,3,1,1],[2,3,2,0],[2,3,2,1],[2,4,1,0],[2,4,1,1],[2,4,2,0],
+[3,4,2,1],[3,4,3,0],[3,4,3,1],[3,5,2,0],[3,5,2,1],[3,5,3,0],[3,5,3,1],[3,6,2,0],[3,6,2,1],[3,6,3,0],
+[4,6,3,1],[4,6,4,0],[4,6,4,1],[4,7,3,0],[4,7,3,1],[4,7,4,0],[4,7,4,1],[4,8,3,0],[4,8,3,1],[4,8,4,0],
+[5,8,4,1],[5,8,5,0],[5,8,5,1],[5,9,4,0],[5,9,4,1],[5,9,5,0],[5,9,5,1],[5,10,4,0],[5,10,4,1],[5,10,5,0]];
+const $=id=>document.getElementById(id);
+let mode='W';
+const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?n:NaN};
+const fmt=n=>String(n).replace('.',',');
+const bal=n=>n===1?'balení':(n>=2&&n<=4?'balení':'balení');
+function setMode(m){mode=m;$('mW').setAttribute('aria-pressed',m==='W');$('mD').setAttribute('aria-pressed',m==='D');$('pW').hidden=m!=='W';$('pD').hidden=m!=='D';calc();try{localStorage.setItem('hz-mode',m)}catch(e){}}
+function calc(){
+  const wk=Math.max(0,Math.round(num($('wk').value)||0));
+  for(const b of document.querySelectorAll('#wkp button'))b.setAttribute('aria-pressed',+b.dataset.w===wk);
+  let g,how='';
+  if(mode==='W'){const kg=num($('kg').value),d=num($('gkg').value);
+    if(!(kg>0&&d>0)){return empty('Zadejte hmotnost a dávku.')}
+    const exact=kg*d/4;g=Math.floor(exact);
+    how=`${fmt(kg)} kg × ${fmt(d)} g/kg ÷ 4 = ${fmt(Math.round(exact*100)/100)} g → zaokrouhleno dolů`;
+  }else{g=Math.floor(num($('wg').value));if(!(g>0))return empty('Zadejte týdenní dávku.');how='zadaná týdenní dávka';}
+  $('dose').innerHTML=`${g} <small>g / týden</small>`;
+  const r=T[g];
+  $('hTot').textContent=`celkem za ${wk} týd.`;
+  if(!r){$('desc').textContent=how;$('tb').innerHTML='';$('gW').textContent=g+' g';$('gT').textContent=g*wk+' g';
+    $('warn').textContent=g<1?'Týdenní dávka vychází pod 1 g.':'Dávka nad 50 g/týden – tabulka balení ji nepokrývá, rozpis navrhněte ručně.';$('txt').value='';return}
+  const [sites,b4,b2,b1]=r, ml=g*5;
+  $('desc').textContent=`${how} · ${ml} ml · ${sites} ${sites===1?'místo':(sites<5?'místa':'míst')} vpichu`;
+  const rows=[['4 g (20 ml)',b4],['2 g (10 ml)',b2],['1 g (5 ml)',b1]].filter(x=>x[1]>0);
+  $('tb').innerHTML=rows.map(([n,c])=>`<tr><td>${n}</td><td>${c}×</td><td>${c*wk}×</td></tr>`).join('');
+  $('gW').textContent=g+' g';$('gT').textContent=g*wk+' g';
+  $('warn').textContent=wk<1?'Zadejte počet týdnů.':'';
+  const list=rows.map(([n,c])=>`${c}× ${n}`).join(' + ');
+  const tot=rows.map(([n,c])=>`${c*wk}× ${n.split(' ')[0]+' '+n.split(' ')[1]}`).join(', ');
+  $('txt').value=`Hizentra s.c. ${g} g 1× týdně (${ml} ml, ${sites} ${sites===1?'místo':(sites<5?'místa':'míst')} vpichu).\nNa každou týdenní aplikaci: ${list}.\nPředepsáno na ${wk} týdnů: ${tot} (celkem ${g*wk} g).`;
+  try{localStorage.setItem('hz',JSON.stringify({kg:$('kg').value,gkg:$('gkg').value,wg:$('wg').value,wk:$('wk').value}))}catch(e){}
+}
+function empty(msg){$('dose').textContent='–';$('desc').textContent=msg;$('tb').innerHTML='';$('gW').textContent='';$('gT').textContent='';$('warn').textContent='';$('txt').value=''}
+try{const s=JSON.parse(localStorage.getItem('hz')||'null');if(s)for(const k of['kg','gkg','wg','wk'])if(s[k])$(k).value=s[k];const m=localStorage.getItem('hz-mode');if(m)mode=m}catch(e){}
+for(const id of['kg','gkg','wg','wk'])$(id).addEventListener('input',calc);
+for(const b of document.querySelectorAll('#wkp button'))b.addEventListener('click',()=>{$('wk').value=b.dataset.w;calc()});
+$('mW').addEventListener('click',()=>setMode('W'));$('mD').addEventListener('click',()=>setMode('D'));
+$('cp').addEventListener('click',async()=>{const t=$('txt');try{await navigator.clipboard.writeText(t.value);$('cpok').textContent='Zkopírováno.'}catch(e){t.select();$('cpok').textContent='Označeno – zkopírujte Ctrl+C.'}});
+setMode(mode);
+}
+</script>
+</body>
+</html>
